@@ -1,0 +1,112 @@
+{
+  "name": "readmission_etl_and_train",
+  "description": "End-to-end Medallion pipeline + LightGBM training + batch scoring",
+  "tasks": [
+    {
+      "task_key": "ingest_bronze",
+      "notebook_task": {
+        "notebook_path": "/Workspace/Repos/[user]/diabetes-readmission-risk-lakehouse/notebooks/01_bronze_ingest",
+        "base_parameters": {
+          "catalog": "main",
+          "schema": "diabetes_readmission"
+        }
+      },
+      "timeout_seconds": 1800,
+      "max_retries": 1
+    },
+    {
+      "task_key": "transform_silver",
+      "depends_on": [
+        {
+          "task_key": "ingest_bronze"
+        }
+      ],
+      "notebook_task": {
+        "notebook_path": "/Workspace/Repos/[user]/diabetes-readmission-risk-lakehouse/notebooks/02_silver_transform",
+        "base_parameters": {
+          "catalog": "main",
+          "schema": "diabetes_readmission"
+        }
+      },
+      "timeout_seconds": 1800,
+      "max_retries": 1
+    },
+    {
+      "task_key": "transform_gold",
+      "depends_on": [
+        {
+          "task_key": "transform_silver"
+        }
+      ],
+      "notebook_task": {
+        "notebook_path": "/Workspace/Repos/[user]/diabetes-readmission-risk-lakehouse/notebooks/03_gold_features",
+        "base_parameters": {
+          "catalog": "main",
+          "schema": "diabetes_readmission"
+        }
+      },
+      "timeout_seconds": 1800,
+      "max_retries": 1
+    },
+    {
+      "task_key": "train_model",
+      "depends_on": [
+        {
+          "task_key": "transform_gold"
+        }
+      ],
+      "notebook_task": {
+        "notebook_path": "/Workspace/Repos/[user]/diabetes-readmission-risk-lakehouse/notebooks/07_model_training",
+        "base_parameters": {
+          "catalog": "main",
+          "schema": "diabetes_readmission"
+        }
+      },
+      "timeout_seconds": 3600,
+      "max_retries": 1
+    },
+    {
+      "task_key": "register_model",
+      "depends_on": [
+        {
+          "task_key": "train_model"
+        }
+      ],
+      "notebook_task": {
+        "notebook_path": "/Workspace/Repos/[user]/diabetes-readmission-risk-lakehouse/notebooks/08_model_registration",
+        "base_parameters": {
+          "catalog": "main",
+          "schema": "diabetes_readmission"
+        }
+      },
+      "timeout_seconds": 1800,
+      "max_retries": 1
+    },
+    {
+      "task_key": "batch_score",
+      "depends_on": [
+        {
+          "task_key": "register_model"
+        }
+      ],
+      "notebook_task": {
+        "notebook_path": "/Workspace/Repos/[user]/diabetes-readmission-risk-lakehouse/notebooks/09_batch_scoring",
+        "base_parameters": {
+          "catalog": "main",
+          "schema": "diabetes_readmission"
+        }
+      },
+      "timeout_seconds": 1800,
+      "max_retries": 1
+    }
+  ],
+  "timeout_seconds": 10800,
+  "notification_settings": {
+    "no_alert_for_skipped_runs": false,
+    "on_failure": [
+      {
+        "email_address": "your-email@example.com"
+      }
+    ]
+  }
+}
