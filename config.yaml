@@ -1,0 +1,44 @@
+# Databricks and Unity Catalog configuration
+# DO NOT commit credentials or personal PATs
+
+# Workspace settings
+workspace_url: "https://your-instance.cloud.databricks.com"  # e.g., https://dbc-12345-6789.cloud.databricks.com
+workspace_token: "${DATABRICKS_TOKEN}"  # Set via environment variable
+
+# Unity Catalog targets
+catalog: "main"  # Change to your Unity Catalog
+schema: "diabetes_readmission"  # Change to your schema
+volume: "raw"  # UC Volume name for raw data
+
+# Data paths
+input_csv: "/Volumes/{catalog}/{schema}/raw/diabetic_data.csv"
+ids_mapping: "/Volumes/{catalog}/{schema}/raw/IDs_mapping.csv"
+
+# Delta Lake table locations
+bronze_table: "{catalog}.{schema}.diabetes_bronze"
+silver_table: "{catalog}.{schema}.diabetes_silver"
+gold_table: "{catalog}.{schema}.diabetes_gold"
+
+# Model registry
+model_name: "{catalog}.{schema}.readmission_lgb"
+model_stage_champion: "champion"
+model_stage_challenger: "challenger"
+
+# Training config
+train:
+  test_split: 0.2
+  random_seed: 42
+  split_key: "patient_nbr"  # Split by patient to avoid leakage
+
+# Model hyperparameters
+lightgbm:
+  learning_rate: 0.05
+  num_leaves: 31
+  max_depth: 10
+  min_child_samples: 20
+  reg_lambda: 1.0
+  num_boost_round: 300
+
+# Alert thresholds
+readmission_rate_alert: 0.35  # Flag if predicted rate > 35%
+calibration_brier_threshold: 0.20  # Flag if Brier score > 0.20
