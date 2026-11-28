@@ -1,4 +1,203 @@
-# Interview Walkthrough (5–8 min)
+# Interview Walkthrough & Learning Path
+
+## Learning Path: How to Read the Code (Sequence)
+
+If you're new to the project, read in this order:
+
+### **1. Architecture & Design (15 min)**
+- **File**: `docs/ARCHITECTURE.md`
+- **Learn**: Why Medallion? Bronze/Silver/Gold layers, table schemas, what problem each solves
+- **Then read**: `README.md` → "Project Navigation" section to find files
+
+### **2. Data Flow: Bronze → Silver → Gold (30 min)**
+
+#### Bronze Ingest
+- **File**: `src/bronze/ingest.py` (5 min read)
+- **Learn**: Read CSV, add ingestion metadata (`_ingest_timestamp`, `_ingest_file`, `_ingest_batch_id`)
+- **Run**: `notebooks/01_bronze_ingest.py` on Databricks
+- **Question**: Why add metadata? (Traceability, debugging, compliance)
+
+#### Silver Transform
+- **File**: `src/silver/transform.py` (10 min read)
+- **Learn**: 
+  - `clean_types_and_nulls()` → cast to int, replace '?' with NULL
+  - `remove_leakage_rows()` → drop death/hospice (can't have valid label)
+  - `group_icd9_codes()` → extract diagnosis category prefix
+  - `deduplicate_by_encounter()` → ROW_NUMBER by timestamp
+  - `apply_data_quality_checks()` → assert no nulls in key fields
+- **TODO**: Implement `MERGE` deduplication (idempotent upsert)
+- **Run**: `notebooks/02_silver_transform.py` on Databricks
+- **Question**: Why dedup by encounter_id, not patient_nbr? (Patient has multiple encounters)
+
+#### Gold Features
+- **File**: `src/gold/features.py` (10 min read)
+- **Learn**:
+  - `engineer_features()` → age groups, medication counts, procedure intensities
+  - `create_readmission_label()` → 1 if readmitted <30 days, else 0
+  - `select_gold_columns()` → keep only ML-ready features
+- **Run**: `notebooks/03_gold_features.py` on Databricks
+- **Question**: Why is label creation separate from feature engineering? (Clarity, testability)
+
+### **3. Delta Lake Operations (20 min)**
+- **Files**: 
+  - `notebooks/05_delta_operations.py` (run this, understand DESCRIBE HISTORY output)
+  - `docs/ARCHITECTURE.md` → "Delta Lake Operations" section
+- **Learn**: Time travel, RESTORE, OPTIMIZE with Z-order clustering
+- **Why**: Reversibility, debugging, query performance
+
+### **4. PySpark Tuning (15 min)**
+- **File**: `notebooks/04_tuning_demo.py` (read + understand explain plan)
+- **Learn**:
+  - `explain(mode="formatted")` → see shuffle vs broadcast
+  - `F.broadcast()` → hint to Spark (small table fit in memory)
+  - Measure wall-clock time, not just theoretical speedup
+- **Question**: When broadcast join wins? (Small dimension table, many workers)
+
+### **5. Databricks SQL Analytics (20 min)**
+- **Files**:
+  - `sql/01_readmission_rate_by_demographics.sql` → GROUP BY, aggregate
+  - `sql/02_moving_average_by_admission_date.sql` → WINDOW ROWS BETWEEN
+  - `sql/03_not_exists_vs_not_in.sql` → NULL handling (key corner)
+  - `sql/04_cohort_analysis.sql` → CASE binning
+- **Run**: `notebooks/06_sql_analytics.py` on Databricks
+- **Learn**: SQL patterns, why NOT EXISTS > NOT IN with NULLs
+
+### **6. Model Training (25 min)**
+- **Files** (in order):
+  1. `src/train/model.py` (10 min)
+     - `prepare_data_no_leakage()` → split by patient_nbr (not random rows)
+     - `train_logistic_regression()` → baseline
+     - `train_lightgbm()` → main model with early stopping
+     - **Why split by patient_nbr?** Prevents entity leakage (same patient, multiple encounters)
+  
+  2. `src/train/metrics.py` (10 min)
+     - `compute_metrics()` → PR-AUC, ROC-AUC, recall, Brier
+     - Calibration plots (predicted vs observed frequency)
+     - **Why PR-AUC?** Imbalanced (31% positive); ROC-AUC hides poor performance
+  
+  3. `src/train/shap_analysis.py` (5 min)
+     - `compute_shap_values()` → TreeExplainer for LightGBM
+     - `plot_shap_summary()` → feature importance (mean |SHAP|)
+     - **Why SHAP?** Per-feature impact, local explanations
+
+- **Run**: `notebooks/07_model_training.py` on Databricks
+- **Then read**: `docs/MODEL_CARD.md` (model intent, limitations, fairness)
+
+### **7. MLflow & Registry (20 min)**
+- **Files**:
+  1. `src/registry/mlflow_client.py` (10 min)
+     - `log_model_to_mlflow()` → params, metrics, artifacts (plots, model card)
+     - `register_model_to_uc()` → Unity Catalog with alias
+     - `infer_signature()` → input/output types
+  
+  2. `src/registry/promote.py` (5 min)
+     - `promote_challenger_to_champion()` → PR-AUC comparison, deterministic promotion
+  
+  3. `resources/promotion_policy.md` (5 min)
+     - Rules: champion = current, challenger = candidate
+     - Promote if challenger's PR-AUC beats champion by ≥1%
+
+- **Run**: `notebooks/08_model_registration.py` on Databricks
+- **Question**: Why aliases? (Decouple development from serving, easy rollback)
+
+### **8. Orchestration: Workflow (15 min)**
+- **Files**:
+  1. `resources/workflow.json` (5 min)
+     - 6 tasks: ingest → transform → gold → train → register → batch_score
+     - Dependencies, retries=1, timeouts
+  
+  2. `resources/WORKFLOW.md` (10 min)
+     - How to deploy (`databricks jobs create`)
+     - Monitoring, notifications
+     - Batch predictions → Delta table
+
+- **Run**: `notebooks/09_batch_scoring.py` on Databricks
+- **Then**: Deploy workflow on Databricks UI or CLI
+
+### **9. Testing (10 min)**
+- **File**: `tests/unit/test_transformations.py`
+- **Learn**:
+  - Pytest fixtures (`@pytest.fixture`)
+  - SparkSession setup (local, no JVM needed to read code)
+  - Test each transformation (clean_types, remove_leakage, dedup, label)
+- **Why test locally?** Fast feedback, catch regressions before Databricks run
+
+### **10. Final Review (10 min)**
+- **Files**:
+  - `docs/JD_MAP.md` → requirement coverage (10/11)
+  - `docs/INTERVIEW_NOTES.md` → Q&A from phases
+  - `README.md` → "What it demonstrates" table
+
+---
+
+## Reading Times by Topic
+
+| Topic | Time | Key Files |
+|-------|------|-----------|
+| Architecture | 15 min | `ARCHITECTURE.md`, `README.md` |
+| Bronze → Silver → Gold | 30 min | `src/bronze/ingest.py`, `src/silver/transform.py`, `src/gold/features.py` |
+| Delta Lake | 20 min | `notebooks/05_delta_operations.py`, `ARCHITECTURE.md` |
+| PySpark Tuning | 15 min | `notebooks/04_tuning_demo.py` |
+| SQL Analytics | 20 min | `sql/*.sql`, `notebooks/06_sql_analytics.py` |
+| Model Training | 25 min | `src/train/model.py`, `src/train/metrics.py`, `docs/MODEL_CARD.md` |
+| SHAP | 10 min | `src/train/shap_analysis.py` |
+| MLflow + Registry | 20 min | `src/registry/mlflow_client.py`, `src/registry/promote.py` |
+| Workflow | 15 min | `resources/workflow.json`, `notebooks/09_batch_scoring.py` |
+| Testing | 10 min | `tests/unit/test_transformations.py` |
+| **Total** | **~180 min (3 hours)** | — |
+
+---
+
+## Code-to-Interview Mapping
+
+When interviewer asks "Tell me about Medallion":
+- Refer to: `src/bronze/ingest.py` line X, `src/silver/transform.py` line Y, `src/gold/features.py` line Z
+- Show: `docs/ARCHITECTURE.md` diagram
+- Example: "Bronze appends raw; Silver deduplicates by encounter (line 50 in transform.py uses ROW_NUMBER); Gold engineers features."
+
+When interviewer asks "How did you prevent leakage?":
+- Refer to: `src/train/model.py` line 25 (`prepare_data_no_leakage`)
+- Explain: Split by patient_nbr, not random rows
+- Show: `notebooks/02_silver_transform.py` removes rows with discharge_disposition 11 or 19 (can't have valid label)
+
+When interviewer asks "How do you decide when to promote a model?":
+- Refer to: `src/registry/promote.py` (entire file, ~50 lines)
+- Explain: Compare challenger vs champion PR-AUC, promote if ≥1% improvement
+- Show: `resources/promotion_policy.md`
+
+---
+
+## Quick Start for Running on Databricks
+
+1. **Upload to Databricks**
+   - Clone repo to `/Workspace/Repos/[user]/diabetes-readmission-risk-lakehouse`
+   - Upload data to UC Volume
+
+2. **Run Notebooks in Order** (or deploy workflow)
+   ```
+   01_bronze_ingest
+   02_silver_transform (TODO: implement MERGE)
+   03_gold_features
+   04_tuning_demo (optional, educational)
+   05_delta_operations (optional, demo time travel)
+   06_sql_analytics
+   07_model_training
+   08_model_registration
+   09_batch_scoring
+   ```
+
+3. **Capture Results**
+   - PR-AUC, ROC-AUC from `notebooks/07_model_training.py` output
+   - Predictions count from `notebooks/09_batch_scoring.py`
+   - Update `README.md` results table
+
+4. **Interview**: Reference the files above, show screenshots
+
+---
+
+## Interview Walkthrough (5–8 min)
+
+(Rest of this document follows...)
 
 ## Problem & Data (1 min)
 
