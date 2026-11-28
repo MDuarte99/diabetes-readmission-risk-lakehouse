@@ -2,7 +2,7 @@
 
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import (
-    col, when, to_date, datediff, coalesce, expr, case
+    col, when, to_date, coalesce, expr
 )
 
 
