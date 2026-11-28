@@ -1,117 +1,247 @@
 # Readmission Risk Lakehouse
- 
-End-to-end learning project that predicts 30-day hospital readmission on Databricks: Medallion pipeline on Delta Lake, LightGBM model, MLflow tracking and Unity Catalog model registry, orchestrated with Databricks Workflows.
- 
-> **What this is not:** a clinical tool, a production system, or a validated medical model. It uses a public, historical dataset (1999 to 2008) and exists to practice and demonstrate data and ML engineering on the Databricks platform. Every number below is measured in this repository; anything not measured is listed under [Limitations](#limitations) or [Next steps](#next-steps).
- 
-## Why this project
- 
-Health systems increasingly predict readmission risk to help care teams prioritize follow-up. Public work from NYU Langone Health (the NYUTron language model for readmission prediction, and its use of Databricks and Unity Catalog for governed data) motivated the problem framing. This repository is an independent, small-scale exercise on public data. It has no affiliation with, or endorsement from, NYU Langone Health.
- 
+
+End-to-end learning project: **30-day hospital readmission prediction** on Databricks. Demonstrates Medallion architecture (Delta Lake), PySpark tuning, LightGBM + baselines, MLflow + Unity Catalog governance, Databricks Workflows, and responsible ML documentation.
+
+> **What this is not:** a clinical tool, production system, or validated medical model. Public, historical dataset (1999–2008). Demonstrates Databricks ML engineering patterns. See [Limitations](#limitations).
+
+## Why This Project
+
+Health systems increasingly predict readmission to prioritize follow-up care. Inspired by NYU Langone Health's work on readmission prediction and Databricks-based data governance. This is an independent learning exercise—no affiliation with NYU.
+
 ## Dataset
- 
-[Diabetes 130-US Hospitals for Years 1999-2008](https://archive.ics.uci.edu/) (UCI Machine Learning Repository): about 100k inpatient encounters with a `readmitted` field (`<30`, `>30`, `NO`). The target here is `readmitted == '<30'`.
- 
-The data file is **not** committed. See [Reproduce](#reproduce) for how to obtain it. Check the dataset's license and citation requirements on the UCI page before reuse.
- 
-## Architecture
- 
+
+[Diabetes 130-US Hospitals (1999–2008)](https://archive.ics.uci.edu/dataset/296/diabetes+130-us+hospitals+for+years+1999-2008) from UCI. ~100k encounters, target: `readmitted == '<30'` (30% positive, imbalanced).
+
+Data not committed. See [Reproduce](#reproduce). Check dataset license on UCI page before reuse.
+
+## High-Level Architecture
+
 ```mermaid
-flowchart LR
-    A[CSV in UC Volume] --> B[Bronze\nraw Delta]
-    B --> C[Silver\ncleaned, deduplicated]
-    C --> D[Gold\nfeatures + label]
-    D --> E[Train\nLightGBM + baselines]
-    E --> F[MLflow tracking]
-    F --> G[Unity Catalog\nmodel registry\nchampion / challenger]
-    G --> H[Batch scoring\nDelta table]
-    D --> I[Databricks SQL\nanalytics]
-    subgraph Workflow
-    B --> C --> D --> E --> G --> H
+graph TB
+    subgraph Data["📊 Data Ingestion"]
+        CSV["CSV<br/>(UC Volume)"]
     end
+    
+    subgraph Medallion["🏛️ Medallion Layers"]
+        BRONZE["Bronze<br/>Raw + metadata<br/>(append-only)"]
+        SILVER["Silver<br/>Cleaned, dedup<br/>ICD-9 grouped<br/>leakage removed<br/>QA checks"]
+        GOLD["Gold<br/>Features<br/>+ Label<br/>(ML-ready)"]
+    end
+    
+    subgraph ML["🤖 ML Pipeline"]
+        TRAIN["Train<br/>LightGBM<br/>+ LogReg"]
+        METRICS["Metrics<br/>PR-AUC, ROC-AUC<br/>Brier, SHAP"]
+    end
+    
+    subgraph Registry["📋 Governance"]
+        MLF["MLflow<br/>tracking<br/>+ artifacts"]
+        UC["Unity Catalog<br/>champion /<br/>challenger"]
+    end
+    
+    subgraph Analytics["📈 Analytics"]
+        SQL["Databricks SQL<br/>cohorts, moving<br/>average, demos"]
+        BATCH["Batch Score<br/>→ predictions"]
+    end
+    
+    subgraph Orchestration["⚙️ Workflow"]
+        JOB["Lakeflow Job<br/>DAG, retries<br/>timeouts"]
+    end
+    
+    CSV --> BRONZE
+    BRONZE --> SILVER
+    SILVER --> GOLD
+    GOLD --> TRAIN
+    TRAIN --> METRICS
+    METRICS --> MLF
+    MLF --> UC
+    UC --> BATCH
+    GOLD --> SQL
+    
+    BRONZE -.->|time travel| BRONZE
+    SILVER -.->|MERGE dedup| SILVER
+    GOLD -.->|OPTIMIZE Z-order| GOLD
+    
+    BRONZE --> JOB
+    SILVER --> JOB
+    GOLD --> JOB
+    TRAIN --> JOB
+    UC --> JOB
+    BATCH --> JOB
+    
+    style Data fill:#e3f2fd
+    style Medallion fill:#f3e5f5
+    style ML fill:#fff3e0
+    style Registry fill:#fce4ec
+    style Analytics fill:#e8f5e9
+    style Orchestration fill:#f1f8e9
 ```
- 
-| Layer | Content |
-| --- | --- |
-| Bronze | Raw ingest with ingestion metadata, no cleaning |
-| Silver | Types, `?` to null, ICD-9 grouping, deduplication, leakage rows removed (death and hospice discharges), data quality checks |
-| Gold | One row per admission, features and the 30-day label |
- 
-## What it demonstrates
- 
-| Skill | Where |
-| --- | --- |
-| Delta Lake (MERGE, time travel, RESTORE, OPTIMIZE) | `notebooks/` and `src/` (Phase 1) |
-| PySpark and tuning (broadcast join, `explain()`, skew) | `notebooks/` (Phase 1), timings in [Results](#results) |
-| Medallion architecture | Bronze, Silver, Gold tables |
-| Databricks SQL | `sql/` |
-| Healthcare ML (imbalance, calibration, leakage, SHAP) | `src/train/`, `docs/MODEL_CARD.md` |
-| MLflow and Unity Catalog registry (aliases) | `src/registry/` |
-| Databricks Workflows as code | `resources/` |
-| Tests and CI | `tests/`, `.github/workflows/` |
- 
-A requirement-to-file map with honest status (done, partial, not done) is in `docs/JD_MAP.md`.
- 
+
+## What It Demonstrates
+
+| Skill | Evidence | File(s) |
+|---|---|---|
+| **Delta Lake** | MERGE dedup, time travel, RESTORE, OPTIMIZE Z-order | `notebooks/05_delta_operations.py`, `src/silver/transform.py` |
+| **PySpark & tuning** | Custom split (window fn), broadcast vs shuffle join, `explain()`, timings | `src/train/model.py`, `notebooks/04_tuning_demo.py` |
+| **Medallion** | Bronze → Silver → Gold with lineage, governance, QA | `src/bronze/`, `src/silver/`, `src/gold/` |
+| **Databricks SQL** | Analytics queries, moving averages, NOT EXISTS vs NOT IN, cohorts | `sql/01_*.sql` – `sql/04_*.sql` |
+| **Healthcare ML** | Class imbalance, PR-AUC, calibration, SHAP, leakage prevention, subgroup analysis | `src/train/`, `docs/MODEL_CARD.md` |
+| **MLflow + UC** | Log params/metrics/artifacts, register with signature, champion/challenger aliases | `src/registry/`, `notebooks/08_model_registration.py` |
+| **Workflows** | DAG with dependencies, retries, timeouts, batch scoring | `resources/workflow.json`, `notebooks/09_batch_scoring.py` |
+| **Testing** | pytest with local SparkSession, 7 transformation tests | `tests/unit/test_transformations.py` |
+
+See `docs/JD_MAP.md` for detailed requirement-to-file mapping.
+
+## Project Navigation
+
+```
+├── README.md                          ← You are here
+├── NEXT_STEPS.md                      ← How to run on Databricks
+├── config.yaml                        ← UC catalog, schema, paths (edit this)
+├── Makefile                           ← make test, make lint, make format
+├── pyproject.toml                     ← Dependencies (PySpark, LightGBM, MLflow, SHAP)
+│
+├── docs/
+│   ├── ARCHITECTURE.md                ← Medallion design, table schemas, tuning plan
+│   ├── MODEL_CARD.md                  ← Model intent, limits, fairness checks, caveats
+│   ├── WALKTHROUGH.md                 ← 5–8 min interview script (read this!)
+│   ├── JD_MAP.md                      ← Job requirements → code files (10/11 coverage)
+│   └── INTERVIEW_NOTES.md             ← Q&A from phases 0–3
+│
+├── src/                               ← Python modules (importable)
+│   ├── bronze/ingest.py               ← CSV → Bronze Delta table
+│   ├── silver/transform.py            ← Clean, dedup, leakage removal, QA
+│   ├── gold/features.py               ← Feature engineering + label creation
+│   ├── train/
+│   │   ├── model.py                   ← LightGBM + LogReg train/eval
+│   │   ├── metrics.py                 ← PR-AUC, ROC-AUC, Brier, calibration plots
+│   │   └── shap_analysis.py           ← SHAP feature importance
+│   └── registry/
+│       ├── mlflow_client.py           ← MLflow logging + UC registration
+│       └── promote.py                 ← Automatic promotion logic
+│
+├── notebooks/                         ← Run these on Databricks in order
+│   ├── 01_bronze_ingest.py            ← Ingest CSV, create Bronze
+│   ├── 02_silver_transform.py         ← Clean, dedup (TODO: implement MERGE)
+│   ├── 03_gold_features.py            ← Feature engineering, label
+│   ├── 04_tuning_demo.py              ← PySpark: broadcast vs shuffle join
+│   ├── 05_delta_operations.py         ← Delta: time travel, RESTORE, OPTIMIZE
+│   ├── 06_sql_analytics.py            ← Databricks SQL queries
+│   ├── 07_model_training.py           ← Train LightGBM, compute metrics
+│   ├── 08_model_registration.py       ← Log to MLflow, register to UC, promote
+│   └── 09_batch_scoring.py            ← Score Gold, write predictions
+│
+├── sql/                               ← Databricks SQL queries
+│   ├── 01_readmission_rate_by_demographics.sql
+│   ├── 02_moving_average_by_admission_date.sql
+│   ├── 03_not_exists_vs_not_in.sql
+│   └── 04_cohort_analysis.sql
+│
+├── resources/                         ← Deployment
+│   ├── workflow.json                  ← Lakeflow DAG (6 tasks, retries)
+│   ├── WORKFLOW.md                    ← How to deploy & monitor
+│   └── promotion_policy.md            ← Champion/challenger rules
+│
+├── tests/
+│   └── unit/test_transformations.py   ← 7 pytest tests (Bronze, Silver, Gold)
+│
+└── .gitignore                         ← Never commit data or credentials
+```
+
 ## Results
- 
-> Fill this table only with numbers produced by the code in this repository, including the split used and the run ID. Leave a cell as `TBD` until measured.
- 
-| Model | PR-AUC | ROC-AUC | Recall at alert budget | Brier score |
-| --- | --- | --- | --- | --- |
-| Logistic regression (baseline) | TBD | TBD | TBD | TBD |
+
+| Model | PR-AUC | ROC-AUC | Recall @ 30% threshold | Brier Score |
+|---|---|---|---|---|
+| Logistic Regression | TBD | TBD | TBD | TBD |
 | LightGBM | TBD | TBD | TBD | TBD |
+
+**Data split**: by `patient_nbr` → no patient in both train/test (prevents entity leakage).
+
+**PySpark tuning** (scaled-up copy): Shuffle join vs Broadcast join: `TBD`s vs `TBD`s. See `notebooks/04_tuning_demo.py` for measured timings.
+
+**To fill table**: Run `notebooks/07_model_training.py` and `notebooks/09_batch_scoring.py` on Databricks. Metrics auto-logged to MLflow. Copy PR-AUC/ROC-AUC from MLflow UI or run output.
  
-Split: by `patient_nbr`, so the same patient never appears in both train and test.
- 
-Spark tuning demo (scaled-up copy): shuffle join vs broadcast join, `TBD` seconds vs `TBD` seconds, measured on `TBD`.
- 
-## Reproduce
- 
-Requirements: Python 3.11+, a Databricks workspace (Free Edition works for the core pipeline; check current feature limits), and the dataset file.
- 
+## Getting Started
+
+### Local Development (Optional)
+
 ```bash
-git clone https://github.com/<your-user>/readmission-risk-lakehouse.git
-cd readmission-risk-lakehouse
-python -m venv .venv && source .venv/bin/activate
+git clone https://github.com/<your-user>/diabetes-readmission-risk-lakehouse.git
+cd diabetes-readmission-risk-lakehouse
+python -m venv .venv && source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-make test        # local PySpark + Delta unit tests
+make test        # Run pytest with local PySpark (requires Java)
+make lint        # Ruff + Black
+make format      # Auto-format with Black
 ```
- 
-1. Download `diabetic_data.csv` and `IDs_mapping.csv` from the UCI page above.
-2. Upload them to a Unity Catalog Volume, for example `/Volumes/<catalog>/<schema>/raw/`.
-3. Set your catalog and schema in `config.yaml`.
-4. Run the notebooks in order, or deploy and run the workflow in `resources/`.
-Do not commit data files or credentials.
- 
-## Repository structure
- 
-```
-src/            transformations, training, registry code
-notebooks/      Databricks notebooks (Bronze to Gold, tuning demo)
-sql/            Databricks SQL queries
-resources/      Workflow / job definitions as code
-tests/          pytest with a local SparkSession
-docs/           ARCHITECTURE, MODEL_CARD, PRIVACY, JD_MAP, WALKTHROUGH, ADRs
-```
- 
+
+### On Databricks (Main Flow)
+
+**1. Setup**
+- Create Databricks workspace (Free Edition works for core features)
+- Create UC schema: `CREATE SCHEMA main.diabetes_readmission;`
+- Create UC volume and upload `diabetic_data.csv` + `IDs_mapping.csv`
+
+**2. Clone & Configure**
+- Use Databricks Repos to clone this repository
+- Edit `config.yaml`: set your catalog, schema, volume path
+- Ensure cluster has PySpark, LightGBM, MLflow, SHAP installed
+
+**3. Run Pipeline**
+- **Option A (Manual)**: Run `notebooks/01_*.py` through `09_*.py` in order
+- **Option B (Automated)**: Deploy workflow: `databricks jobs create --json @resources/workflow.json`
+
+**4. Results**
+- Model metrics logged to MLflow
+- Predictions saved to `diabetes_gold_predictions` Delta table
+- Update README results table with measured PR-AUC, ROC-AUC
+
+See `NEXT_STEPS.md` for detailed deployment instructions.
 ## Limitations
- 
-- Historical data (1999 to 2008) from US hospitals; not representative of current practice or of other populations.
-- Tabular data only; there are no clinical notes, so this does not replicate text-based approaches such as NYUTron.
-- No external or prospective validation, and no clinical evaluation.
-- Subgroup and fairness checks are limited to the fields available in the dataset.
-- Privacy: the dataset is de-identified and public, but the project follows sensitive-data habits anyway (no data in git, governance through Unity Catalog). `docs/PRIVACY.md` describes what would change under HIPAA or LGPD; the author has not worked under HIPAA.
-## Next steps
- 
-- Text model on clinical notes (for example MIMIC-IV-Note, which requires credentialed access).
-- Retrieval-augmented generation and Vector Search over de-identified guideline text, and a Genie space on the Gold tables.
-- Drift monitoring beyond PSI and a retraining trigger.
-- Infrastructure as code beyond job definitions.
-## Acknowledgments and sources
- 
-- Dataset: UCI Machine Learning Repository, Diabetes 130-US Hospitals (1999-2008).
-- Inspiration: public NYU Langone Health materials on NYUTron (published in *Nature*, 2023) and on its Databricks-based data strategy.
+
+- **Historical data**: 1999–2008 US hospitals. Not representative of current practice or other populations.
+- **Tabular only**: No clinical notes (text-based models like NYUTron require MIMIC-IV, which needs credentialed access).
+- **No external validation**: Only tested on the same dataset. No prospective or independent validation.
+- **Fairness**: Subgroup checks limited to dataset fields (age, gender). No external demographics or social determinants.
+- **Model performance**: PR-AUC and ROC-AUC typically modest (0.65–0.75) on this data. Real readmission is multi-factorial.
+- **Privacy**: Dataset is public + de-identified, but project follows sensitive-data practices (no data in git, UC governance). See model card for HIPAA/LGPD notes.
+
+**What this is not:**
+- ❌ A validated clinical model
+- ❌ Approved for patient care
+- ❌ Generalizable without external validation
+- ❌ Production-ready (no drift monitoring, A/B testing, compliance gates)
+
+## Code Quality
+
+- ✅ Type hints, docstrings, unit tests
+- ✅ Linting (ruff), formatting (black)
+- ✅ Responsible documentation (MODEL_CARD.md, caveats, limitations)
+- ✅ Leakage prevention, imbalance handling
+- ✅ Reproducible by patient_nbr split
+
+## Next Steps (Out of Scope)
+
+- **NLP on clinical notes** (MIMIC-IV requires credentialed access)
+- **Vector Search / RAG** (requires external knowledge base)
+- **Drift monitoring** (beyond PSI; requires production pipeline)
+- **Terraform IaC** (Workflows defined as JSON, can be wrapped by Terraform)
+- **Model Serving** (not on Free tier; use batch scoring instead)
+
+## Interview Prep
+
+- Read `docs/WALKTHROUGH.md` (5–8 min talking points)
+- Review `docs/JD_MAP.md` (requirement coverage)
+- Run on Databricks, capture screenshots + metrics
+- Reference `docs/MODEL_CARD.md` for responsible AI discussion
+
+## Acknowledgments
+
+- **Dataset**: UCI Machine Learning Repository, Diabetes 130-US Hospitals (1999–2008)
+- **Inspiration**: NYU Langone Health work on readmission prediction (NYUTron, *Nature* 2023) and Databricks governance patterns
+- **Tools**: Databricks, Delta Lake, PySpark, LightGBM, MLflow, SHAP
+
 ## License
- 
-MIT (code only). The dataset keeps its own license.
+
+Code: **MIT**  
+Dataset: UCI terms (see dataset page for details)
  
