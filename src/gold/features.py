@@ -2,7 +2,7 @@
 
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import (
-    col, when, to_date, coalesce, expr
+    col, when, to_date, coalesce, expr, lit
 )
 
 
@@ -48,7 +48,7 @@ def engineer_features(df: DataFrame) -> DataFrame:
     # Service intensity: total procedures
     df = df.withColumn(
         "total_procedures",
-        coalesce(col("num_procedures"), 0) + coalesce(col("num_lab_procedures"), 0),
+        coalesce(col("num_procedures"), lit(0)) + coalesce(col("num_lab_procedures"), lit(0)),
     )
 
     # Medication count is already a feature
