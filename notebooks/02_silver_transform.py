@@ -7,14 +7,15 @@ TODO: Implement MERGE-based deduplication.
 """
 
 import sys
-sys.path.insert(0, "/Workspace/Repos/<user>/diabetes-readmission-risk-lakehouse")
+REPO_ROOT = "/Workspace" + dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get().split("/notebooks/")[0].removeprefix("/Workspace")
+sys.path.insert(0, REPO_ROOT)
 
 from src.silver.transform import transform_bronze_to_silver
 import yaml
 from pyspark.sql import functions as F
 
 # Load config
-with open("/Workspace/Repos/<user>/diabetes-readmission-risk-lakehouse/config.yaml") as f:
+with open(f"{REPO_ROOT}/config.yaml") as f:
     config = yaml.safe_load(f)
 
 catalog = config["catalog"]

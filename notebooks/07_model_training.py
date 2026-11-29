@@ -6,7 +6,8 @@ Imbalance handling, metrics (PR-AUC, ROC-AUC, recall, Brier, calibration), SHAP.
 """
 
 import sys
-sys.path.insert(0, "/Workspace/Repos/<user>/diabetes-readmission-risk-lakehouse")
+REPO_ROOT = "/Workspace" + dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get().split("/notebooks/")[0].removeprefix("/Workspace")
+sys.path.insert(0, REPO_ROOT)
 
 import yaml
 import numpy as np
@@ -16,7 +17,7 @@ from src.train.metrics import plot_calibration_curve, plot_roc_curve, plot_pr_cu
 from src.train.shap_analysis import compute_shap_values, plot_shap_summary
 
 # Load config
-with open("/Workspace/Repos/<user>/diabetes-readmission-risk-lakehouse/config.yaml") as f:
+with open(f"{REPO_ROOT}/config.yaml") as f:
     config = yaml.safe_load(f)
 
 catalog = config["catalog"]

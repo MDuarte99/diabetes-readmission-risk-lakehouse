@@ -6,13 +6,14 @@ One row per admission with features and 30-day readmission label.
 """
 
 import sys
-sys.path.insert(0, "/Workspace/Repos/<user>/diabetes-readmission-risk-lakehouse")
+REPO_ROOT = "/Workspace" + dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get().split("/notebooks/")[0].removeprefix("/Workspace")
+sys.path.insert(0, REPO_ROOT)
 
 from src.gold.features import transform_silver_to_gold
 import yaml
 
 # Load config
-with open("/Workspace/Repos/<user>/diabetes-readmission-risk-lakehouse/config.yaml") as f:
+with open(f"{REPO_ROOT}/config.yaml") as f:
     config = yaml.safe_load(f)
 
 catalog = config["catalog"]
