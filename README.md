@@ -17,63 +17,56 @@ Data not committed. See [Reproduce](#reproduce). Check dataset license on UCI pa
 ## High-Level Architecture
 
 ```mermaid
-graph TB
-    subgraph Data["📊 Data Ingestion"]
-        CSV["CSV<br/>(UC Volume)"]
+flowchart LR
+    subgraph ING["Ingestion"]
+        CSV["CSV<br/>UC Volume"]
     end
-    
-    subgraph Medallion["🏛️ Medallion Layers"]
-        BRONZE["Bronze<br/>Raw + metadata<br/>(append-only)"]
-        SILVER["Silver<br/>Cleaned, dedup<br/>ICD-9 grouped<br/>leakage removed<br/>QA checks"]
-        GOLD["Gold<br/>Features<br/>+ Label<br/>(ML-ready)"]
+    subgraph MED["Medallion (Delta Lake)"]
+        BRZ["Bronze<br/>raw + metadata<br/>append-only"]
+        SLV["Silver<br/>cleaned, deduplicated<br/>ICD-9 grouped<br/>leakage removed"]
+        GLD["Gold<br/>features + label<br/>ML-ready"]
     end
-    
-    subgraph ML["🤖 ML Pipeline"]
-        TRAIN["Train<br/>LightGBM<br/>+ LogReg"]
-        METRICS["Metrics<br/>PR-AUC, ROC-AUC<br/>Brier, SHAP"]
+    subgraph ML["Machine Learning"]
+        TRN["Train<br/>LightGBM + LogReg"]
+        MET["Metrics<br/>PR-AUC, ROC-AUC,<br/>Brier, SHAP"]
     end
-    
-    subgraph Registry["📋 Governance"]
-        MLF["MLflow<br/>tracking<br/>+ artifacts"]
-        UC["Unity Catalog<br/>champion /<br/>challenger"]
+    subgraph GOV["Governance"]
+        MLF["MLflow<br/>tracking + artifacts"]
+        UC["Unity Catalog<br/>champion / challenger"]
     end
-    
-    subgraph Analytics["📈 Analytics"]
-        SQL["Databricks SQL<br/>cohorts, moving<br/>average, demos"]
-        BATCH["Batch Score<br/>→ predictions"]
+    subgraph SRV["Consumption"]
+        SQL["Databricks SQL<br/>cohorts, analytics"]
+        BAT["Batch Scoring<br/>predictions table"]
     end
-    
-    subgraph Orchestration["⚙️ Workflow"]
-        JOB["Lakeflow Job<br/>DAG, retries<br/>timeouts"]
-    end
-    
-    CSV --> BRONZE
-    BRONZE --> SILVER
-    SILVER --> GOLD
-    GOLD --> TRAIN
-    TRAIN --> METRICS
-    METRICS --> MLF
-    MLF --> UC
-    UC --> BATCH
-    GOLD --> SQL
-    
-    BRONZE -.->|time travel| BRONZE
-    SILVER -.->|MERGE dedup| SILVER
-    GOLD -.->|OPTIMIZE Z-order| GOLD
-    
-    BRONZE --> JOB
-    SILVER --> JOB
-    GOLD --> JOB
-    TRAIN --> JOB
-    UC --> JOB
-    BATCH --> JOB
-    
-    style Data fill:#e3f2fd
-    style Medallion fill:#f3e5f5
-    style ML fill:#fff3e0
-    style Registry fill:#fce4ec
-    style Analytics fill:#e8f5e9
-    style Orchestration fill:#f1f8e9
+    JOB["Lakeflow Job<br/>DAG · retries · timeouts"]
+
+    CSV --> BRZ --> SLV --> GLD
+    GLD --> TRN --> MET --> MLF --> UC --> BAT
+    GLD --> SQL
+    JOB -.->|orchestrates| MED
+    JOB -.->|orchestrates| ML
+
+    class CSV src
+    class BRZ bronze
+    class SLV silver
+    class GLD gold
+    class TRN,MET ml
+    class MLF,UC gov
+    class SQL,BAT serve
+    class JOB orch
+    classDef src fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-width:1px
+    classDef bronze fill:#fef3e2,stroke:#b45309,color:#451a03,stroke-width:1px
+    classDef silver fill:#e2e8f0,stroke:#475569,color:#0f172a,stroke-width:1px
+    classDef gold fill:#fef9c3,stroke:#a16207,color:#422006,stroke-width:1px
+    classDef ml fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b,stroke-width:1px
+    classDef gov fill:#ccfbf1,stroke:#0f766e,color:#042f2e,stroke-width:1px
+    classDef serve fill:#dcfce7,stroke:#15803d,color:#052e16,stroke-width:1px
+    classDef orch fill:#f1f5f9,stroke:#334155,color:#0f172a,stroke-dasharray:4 3
+    style ING fill:#ffffff,stroke:#cbd5e1,color:#334155
+    style MED fill:#ffffff,stroke:#cbd5e1,color:#334155
+    style ML fill:#ffffff,stroke:#cbd5e1,color:#334155
+    style GOV fill:#ffffff,stroke:#cbd5e1,color:#334155
+    style SRV fill:#ffffff,stroke:#cbd5e1,color:#334155
 ```
 
 ## What It Demonstrates

@@ -4,18 +4,31 @@
 
 End-to-end ML pipeline orchestrated as a Databricks Workflow (Lakeflow job):
 
-```
-ingest_bronze 
-  ↓
-transform_silver (MERGE dedup)
-  ↓
-transform_gold (features + label)
-  ↓
-train_model (LightGBM + baselines)
-  ↓
-register_model (MLflow → Unity Catalog, promotion logic)
-  ↓
-batch_score (champion model → Delta predictions)
+```mermaid
+flowchart TB
+    T1["ingest_bronze<br/>01_bronze_ingest"]
+    T2["transform_silver<br/>02_silver_transform · MERGE dedup"]
+    T3["transform_gold<br/>03_gold_features"]
+    T4["train_model<br/>07_model_training · LightGBM + baselines"]
+    T5["register_model<br/>08_model_registration · UC promotion"]
+    T6["batch_score<br/>09_batch_scoring"]
+
+    T1 --> T2 --> T3 --> T4 --> T5 --> T6
+
+    class T1 bronze
+    class T2 silver
+    class T3 gold
+    class T4 ml
+    class T5 gov
+    class T6 serve
+    classDef src fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-width:1px
+    classDef bronze fill:#fef3e2,stroke:#b45309,color:#451a03,stroke-width:1px
+    classDef silver fill:#e2e8f0,stroke:#475569,color:#0f172a,stroke-width:1px
+    classDef gold fill:#fef9c3,stroke:#a16207,color:#422006,stroke-width:1px
+    classDef ml fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b,stroke-width:1px
+    classDef gov fill:#ccfbf1,stroke:#0f766e,color:#042f2e,stroke-width:1px
+    classDef serve fill:#dcfce7,stroke:#15803d,color:#052e16,stroke-width:1px
+    classDef orch fill:#f1f5f9,stroke:#334155,color:#0f172a,stroke-dasharray:4 3
 ```
 
 ## Deployment

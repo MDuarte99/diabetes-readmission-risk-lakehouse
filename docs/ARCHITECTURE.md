@@ -4,27 +4,41 @@
 
 ```mermaid
 flowchart LR
-    A["CSV in UC Volume<br/>(diabetic_data.csv)"] --> B["<b>Bronze</b><br/>raw Delta table<br/>ingestion metadata"]
-    B --> C["<b>Silver</b><br/>cleaned, deduplicated<br/>ICD-9 grouped<br/>leakage rows removed<br/>data quality checks"]
-    C --> D["<b>Gold</b><br/>one row per admission<br/>features + 30-day label"]
-    D --> E["<b>Train</b><br/>LightGBM + baselines"]
-    E --> F["<b>MLflow</b><br/>track metrics, SHAP plots<br/>model signature"]
-    F --> G["<b>Unity Catalog<br/>Model Registry</b><br/>champion / challenger<br/>aliases"]
-    G --> H["<b>Batch Score</b><br/>predictions to Delta"]
-    D --> I["<b>Databricks SQL</b><br/>analytics & dashboards"]
-    
-    subgraph Workflow["Databricks Workflow (Lakeflow)"]
-        B --> C --> D --> E --> G --> H
+    SRC["CSV in UC Volume<br/>diabetic_data.csv"]
+
+    subgraph WF["Databricks Workflow (Lakeflow)"]
+        direction LR
+        B["Bronze<br/>raw Delta table<br/>+ ingestion metadata"]
+        C["Silver<br/>cleaned, deduplicated<br/>ICD-9 grouped<br/>leakage rows removed<br/>QA checks"]
+        D["Gold<br/>one row per admission<br/>features + 30-day label"]
+        E["Train<br/>LightGBM + baselines"]
+        F["MLflow<br/>metrics, SHAP plots<br/>model signature"]
+        G["Unity Catalog<br/>champion / challenger"]
+        H["Batch Score<br/>predictions to Delta"]
+        B --> C --> D --> E --> F --> G --> H
     end
-    
-    style B fill:#e1f5ff
-    style C fill:#b3e5fc
-    style D fill:#81d4fa
-    style E fill:#fff9c4
-    style F fill:#ffe0b2
-    style G fill:#ffccbc
-    style H fill:#c8e6c9
-    style I fill:#d1c4e9
+
+    I["Databricks SQL<br/>analytics and dashboards"]
+
+    SRC --> B
+    D --> I
+
+    class SRC src
+    class B bronze
+    class C silver
+    class D gold
+    class E,F ml
+    class G gov
+    class H,I serve
+    style WF fill:#ffffff,stroke:#cbd5e1,color:#334155
+    classDef src fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-width:1px
+    classDef bronze fill:#fef3e2,stroke:#b45309,color:#451a03,stroke-width:1px
+    classDef silver fill:#e2e8f0,stroke:#475569,color:#0f172a,stroke-width:1px
+    classDef gold fill:#fef9c3,stroke:#a16207,color:#422006,stroke-width:1px
+    classDef ml fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b,stroke-width:1px
+    classDef gov fill:#ccfbf1,stroke:#0f766e,color:#042f2e,stroke-width:1px
+    classDef serve fill:#dcfce7,stroke:#15803d,color:#052e16,stroke-width:1px
+    classDef orch fill:#f1f5f9,stroke:#334155,color:#0f172a,stroke-dasharray:4 3
 ```
 
 ## Table Schema
