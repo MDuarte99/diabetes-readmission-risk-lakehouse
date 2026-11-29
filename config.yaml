@@ -6,7 +6,7 @@ workspace_url: "https://your-instance.cloud.databricks.com"  # e.g., https://dbc
 workspace_token: "${DATABRICKS_TOKEN}"  # Set via environment variable
 
 # Unity Catalog targets
-catalog: "main"  # Change to your Unity Catalog
+catalog: "workspace"  # Change to your Unity Catalog
 schema: "diabetes_readmission"  # Change to your schema
 volume: "raw"  # UC Volume name for raw data
 
