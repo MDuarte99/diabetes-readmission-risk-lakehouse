@@ -40,12 +40,16 @@ y = df_gold["readmitted_30d"]
 print(f"Features: {feature_cols}")
 print(f"Target distribution: {y.value_counts().to_dict()}")
 
-# Split by patient (no leakage)
-X_train, X_test, y_train, y_test = prepare_data_no_leakage(X, y, split_key="patient_nbr", test_size=0.2)
+# Split by patient (no leakage): train / val / test.
+# val is held out from the training patients and is used ONLY for LightGBM
+# early stopping -- test is never touched until final metrics are computed.
+X_train, X_val, X_test, y_train, y_val, y_test = prepare_data_no_leakage(
+    X, y, split_key="patient_nbr", test_size=0.2, val_size=0.1
+)
 
 # 3. Train models
 print("\n=== Training models ===")
-results = compare_models(X_train, y_train, X_test, y_test)
+results = compare_models(X_train, y_train, X_val, y_val, X_test, y_test)
 
 # 4. Compare metrics
 print("\n=== Model Comparison ===")

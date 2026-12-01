@@ -147,7 +147,19 @@ See `docs/JD_MAP.md` for detailed requirement-to-file mapping.
 | Logistic Regression | TBD | TBD | TBD | TBD |
 | LightGBM | TBD | TBD | TBD | TBD |
 
-**Data split**: by `patient_nbr` → no patient in both train/test (prevents entity leakage).
+Still `TBD`: no training run has been logged to MLflow yet, so there are no numbers to
+report here honestly. **2026-12-01**: a code review of `src/train/model.py` found two bugs
+before any numbers were quoted — LightGBM was missing `objective: "binary"` (it was
+silently training a regression objective, which would have made the Brier score and
+calibration meaningless even though PR-AUC/ROC-AUC ranking still worked), and early
+stopping was watching the test set instead of a separate validation split (mildly
+optimistic bias). Both are fixed now — see `docs/MODEL_CARD.md` → "Known Issues & Fixes"
+for the full writeup. Numbers go in this table only after re-running
+`notebooks/07_model_training.py` with the fix; any pre-fix numbers are invalid and will
+not be backfilled here.
+
+**Data split**: by `patient_nbr` → train / validation / test, no patient in more than one
+split (prevents entity leakage). Validation is used only for LightGBM early stopping.
 
 **PySpark tuning** (scaled-up copy): Shuffle join vs Broadcast join: `TBD`s vs `TBD`s. See `notebooks/04_tuning_demo.py` for measured timings.
 

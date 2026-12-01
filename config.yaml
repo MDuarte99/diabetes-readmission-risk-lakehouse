@@ -27,11 +27,15 @@ model_stage_challenger: "challenger"
 # Training config
 train:
   test_split: 0.2
+  val_split: 0.1  # Fraction of the non-test patients held out for LightGBM early stopping
   random_seed: 42
-  split_key: "patient_nbr"  # Split by patient to avoid leakage
+  split_key: "patient_nbr"  # Split by patient to avoid leakage (train/val/test all disjoint by patient)
 
 # Model hyperparameters
 lightgbm:
+  objective: "binary"            # Required for binary classification; without it LightGBM
+                                  # defaults to regression and is_unbalance is ignored
+  metric: "average_precision"    # PR-AUC-style metric, used for early stopping on the val set
   learning_rate: 0.05
   num_leaves: 31
   max_depth: 10

@@ -10,9 +10,33 @@
 
 **Task**: Binary classification (readmitted within 30 days: yes/no)
 
-**Training Date**: [Run date]
+**Training Date**: Not yet run end-to-end since the fix below. [Fill in after running `notebooks/07_model_training.py`]
 
 **Authors**: ML Engineering - Learning Project
+
+---
+
+## Known Issues & Fixes
+
+**2026-12-01 — LightGBM objective + early-stopping leakage (fixed, not yet re-run):**
+
+1. **Missing `objective: "binary"`.** `src/train/model.py::train_lightgbm` built its
+   LightGBM params dict without `"objective": "binary"`. LightGBM silently fell back to
+   its default regression objective, which meant `is_unbalance` (a binary-classification-only
+   flag) was ignored, and `model.predict()` returned raw continuous scores rather than
+   calibrated probabilities. PR-AUC/ROC-AUC still ranked correctly (they only depend on
+   score ordering), but the **Brier score and calibration plots were meaningless**. Fixed
+   by adding `"objective": "binary"` and `"metric": "average_precision"` to the params.
+2. **Early stopping on the test set.** `train_lightgbm` passed the test split as
+   `valid_sets` for early stopping, so the boosting round was chosen using the same data
+   later used to report the "final" metric — a mild optimistic bias. Fixed by splitting
+   off a dedicated validation set (`prepare_data_no_leakage` now returns
+   `X_train, X_val, X_test, y_train, y_val, y_test`, all disjoint by `patient_nbr`); early
+   stopping now watches `val`, and `test` is touched only once, for final metrics.
+
+Every number in the **Model Performance** table below is still `TBD` until the pipeline is
+re-run on Databricks with these fixes. Do not substitute numbers from a pre-fix run — the
+Brier score and calibration results from before this fix are not valid.
 
 ---
 
@@ -40,9 +64,9 @@
 | Recall @ 30% threshold | TBD | TBD |
 | Brier Score (calibration) | TBD | TBD |
 
-**Data Split**: By `patient_nbr` → no patient appears in both train and test. Prevents leakage across encounters.
+**Data Split**: By `patient_nbr` → train / validation / test, no patient appears in more than one split. Prevents leakage across encounters. Validation exists only to early-stop LightGBM; it is never used for the reported metrics.
 
-**Test Set Size**: 20% of unique patients (~20k encounters)
+**Test Set Size**: 20% of unique patients (~20k encounters). **Validation Set Size**: 10% of the remaining (non-test) patients.
 
 ---
 
@@ -76,7 +100,7 @@
 
 4. **Limited Fairness Analysis**: Checked performance by age and gender (see below); limited to dataset fields. No external demographic data.
 
-5. **Modest Performance**: PR-AUC and ROC-AUC are TBD but typically modest (0.65–0.75) on this dataset. Real readmission is multi-factorial and hard to predict from administrative data alone.
+5. **Modest Performance**: PR-AUC and ROC-AUC are TBD but typically modest (0.65–0.75) on this dataset. Real readmission is multi-factorial and hard to predict from administrative data alone. A number well above this range on a re-run is more likely a sign of leakage than a better model — see "Known Issues & Fixes" above for a bug that previously would have affected calibration (not ranking) metrics.
 
 6. **Missing Features**: No patient comorbidities, severity scores, social determinants, or follow-up care details—all strong readmission predictors.
 
@@ -100,24 +124,30 @@ Performance stratified by age and gender (if data allows):
 
 ## Training Details
 
-**Train/Test Split**: 80% / 20% by unique patient IDs (no leakage)
+**Train/Val/Test Split**: ~72% / ~8% / 20% by unique patient IDs (no leakage). Val is
+carved out of the non-test patients and used only for LightGBM early stopping; test is
+held out entirely until final metrics are computed. See `prepare_data_no_leakage` in
+`src/train/model.py`.
 
 **Class Imbalance**: ~31% readmitted, ~69% not readmitted. Handled via:
 - Logistic Regression: `class_weight='balanced'`
-- LightGBM: `is_unbalance=True`
+- LightGBM: `objective='binary'` + `is_unbalance=True` (see Known Issues above — `is_unbalance`
+  only has an effect once the binary objective is set)
 
 **Hyperparameters** (LightGBM):
+- Objective: binary
+- Metric: average_precision (PR-AUC-style, monitored on the validation split)
 - Learning rate: 0.05
 - Num leaves: 31
 - Max depth: 10
 - Regularization (L2): 1.0
-- Early stopping: 50 rounds (no improvement on test set)
+- Early stopping: 50 rounds (no improvement on the **validation** split, not test)
 
 ---
 
 ## Calibration & Reliability
 
-**Brier Score**: TBD (lower is better; 0 = perfect, 0.25 = always predict mean)
+**Brier Score**: TBD (lower is better; 0 = perfect, 0.25 = always predict mean). Only meaningful as of the 2026-12-01 fix (see "Known Issues & Fixes") that set LightGBM's objective to `binary`; a pre-fix run would have produced probabilities from a regression objective and an uninterpretable Brier score.
 
 **Calibration Plot**: SHAP and calibration curves included in MLflow artifacts. Expected probabilities should align with observed frequencies in bins.
 

@@ -65,10 +65,15 @@ If you're new to the project, read in this order:
 ### **6. Model Training (25 min)**
 - **Files** (in order):
   1. `src/train/model.py` (10 min)
-     - `prepare_data_no_leakage()` → split by patient_nbr (not random rows)
+     - `prepare_data_no_leakage()` → split by patient_nbr into train/val/test (not random rows)
      - `train_logistic_regression()` → baseline
-     - `train_lightgbm()` → main model with early stopping
+     - `train_lightgbm()` → main model, `objective="binary"`, early-stops on the **validation**
+       split (not test)
      - **Why split by patient_nbr?** Prevents entity leakage (same patient, multiple encounters)
+     - **Why a separate val split?** Early-stopping on the test set would pick the boosting
+       round using the same data later used to report the final metric — see
+       `docs/MODEL_CARD.md` → "Known Issues & Fixes" for a bug (missing binary objective +
+       this exact leakage) found and fixed on 2026-12-01
   
   2. `src/train/metrics.py` (10 min)
      - `compute_metrics()` → PR-AUC, ROC-AUC, recall, Brier
@@ -253,7 +258,21 @@ Each task has a 1-retry policy and timeout. If any task fails twice, the workflo
 
 ## Results & Limitations (1 min)
 
-"Model performance (PR-AUC, ROC-AUC, etc.) is TBD until I run on Databricks. This is intentional—I won't fabricate numbers.
+"The task is binary classification: 30-day readmission, yes or no. I compared a logistic
+regression baseline with LightGBM, split by patient to avoid leakage, and evaluated with
+PR-AUC because the positive class is rare (~31%).
+
+Model performance (PR-AUC, ROC-AUC, etc.) is TBD until I run on Databricks. This is
+intentional—I won't fabricate numbers. While reviewing the code I actually found a real
+bug: LightGBM's params were missing `objective: 'binary'`, so it was silently training a
+regression objective instead of classification — `is_unbalance` was being ignored, and the
+Brier score/calibration would've been meaningless (PR-AUC/ROC-AUC still ranked correctly
+since they only depend on score order). I also found early stopping was watching the test
+set instead of a separate validation split, which biases the final metric slightly
+optimistic. I fixed both — see `docs/MODEL_CARD.md` → 'Known Issues & Fixes' — before
+quoting any numbers. Admitting the bug and the fix is safer than citing a number that could
+be wrong: on this dataset, ROC-AUC in the 0.60–0.75 range is the realistic ballpark; a value
+well above that on a re-run would itself be a sign of leakage, not a better model.
 
 Limitations:
 - Historical data (1999–2008), not representative of current practice
